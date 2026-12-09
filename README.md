@@ -92,7 +92,7 @@ py16/
 ├── bios.py            BIOS screen with cart list, power menu
 ├── editors.py         Sprite + map editor (F1/F2)
 ├── editors_audio.py   SFX + music editor (F3/F4)
-├── editor_pdf.py      PDF metadata editor (F7)
+├── editor_pdf.py      PDF metadata + manual image editor (F7)
 └── code_editor.py     Code editor (F6) with live reload (F9)
 ```
 
@@ -719,7 +719,7 @@ A 2-player Pong demo is in `examples/pong2p.py`.
 | F3 | Toggle SFX editor |
 | F4 | Toggle music editor |
 | F6 | Toggle code editor |
-| F7 | Toggle PDF editor (cover/title/author before PDF export) |
+| F7 | Toggle PDF editor (cover/title/author, manual images before PDF export) |
 | F10 | Toggle sample editor (load .ogg/.wav into 16 sample slots) |
 | F9 | Reload cart code (in editor: run code) |
 | F11 | Toggle fullscreen |
@@ -736,7 +736,7 @@ no program restart needed.
 
 **PDF editor (F7):** Live preview of the cover page with editable
 metadata. Edit title, author, cover style, colors, font, and text
-styling before saving as PDF. Three tabs:
+styling before saving as PDF, and add images for the manual. Four tabs:
 
 - **META** - title, author, cover style (sheet/map/screenshot/custom)
 - **STYLE** - colors (background/title band/title text/author text),
@@ -744,9 +744,20 @@ styling before saving as PDF. Three tabs:
   - Title: size (14-48pt), bold, italic, underline
   - Author: size (8-24pt), bold, italic, underline
 - **IMAGE** - load custom PNG/JPG to embed as cover (max 200KB)
+- **MANUAL** - images for the manual pages (up to 16 per cart, see
+  [Manual images](#manual-images) below)
 
 Use **arrow keys** to navigate fields, **left/right** to cycle values,
-**Space** to toggle bool fields. **Q/W** switch tabs.
+**Space** to toggle bool fields. **Tab / Shift+Tab** switch tabs
+(**Q/W** too, as long as you are not in a text field - there they are
+typed like any other letter).
+
+Text fields follow your keyboard layout, so `/`, `:`, `\` and umlauts
+work on German or other non-US keyboards. **Ctrl+V** pastes into a
+text field, **Ctrl+Backspace** clears it, **Enter** in a path field
+loads the image. You can also **drag & drop** image files onto the
+window: on the IMAGE tab the file becomes the cover, on any other tab
+it is added as a manual image.
 
 Bold+Italic combinations work — each font family has all 4 variants
 (regular, bold, italic, bold-italic) plus an underline option drawn
@@ -756,7 +767,42 @@ underline at 38pt while the author below is Helvetica italic at 14pt.
 Ctrl+S saves both `.p16` and `.pdf` with the new metadata. Values
 persist in the cart (`meta` field), so they're restored next time.
 The `@manual` block from the code is shown live (read-only - edit it
-in the code editor).
+in the code editor), together with the number of manual pages and
+images it will produce. `@image` lines that point to no image are
+shown as a red warning.
+
+#### Manual images
+
+The **MANUAL** tab holds the images for the manual pages. Ways to add
+one:
+
+| Action | Effect |
+|---|---|
+| Type a path, **Enter** (or Ctrl+L) | Add PNG/JPG from disk |
+| Drag & drop a file onto the window | Add that file |
+| **Ctrl+G** | Add the game frame from when F7 was opened as a screenshot |
+
+Select an image in the list with the arrow keys, then:
+
+| Key | Effect |
+|---|---|
+| Typing | Edit the caption (printed below the image) |
+| Left / right | Move the image up / down in the list |
+| Del | Remove the image |
+
+The right panel shows a preview of the selected image and whether it
+is placed in the manual with `# @image N` or goes to the end.
+
+Images are embedded in the cart (`meta.manual_images`) as soon as you
+add them, so both F5 and Ctrl+S save them. Large images are
+downscaled or stored as JPEG automatically (max ~300 KB each),
+transparent areas become white like the manual page. Small pixel-art
+images and screenshots are upscaled with nearest neighbour in the PDF,
+so they stay crisp.
+
+Note: images are numbered in list order. Moving or removing an image
+changes the numbers, so `# @image 2` may then point to a different
+image. Refer to images by name (`# @image level.png`) to avoid that.
 
 ### Save and load
 
@@ -783,7 +829,8 @@ py16.save_cart("game.pdf")
 
 The PDF contains:
 - **Cover page** in box style with sprite preview
-- **Manual page** from `# @manual ... # @end` comments in code
+- **Manual pages** from `# @manual ... # @end` comments in code, plus
+  the manual images from the PDF editor - as many pages as needed
 - **Asset page** with sprite sheet, map, SFX list, tracks
 - **Code listing** in 80s style with line numbers
 - **Cart attachment** (`.p16` file) as PDF attachment
@@ -798,6 +845,8 @@ Manual format in code:
 # @description
 # Description of the game.
 #
+# @image 1
+#
 # @controls
 # Arrows : Move
 # Z      : Jump
@@ -806,6 +855,22 @@ Manual format in code:
 # Author: You
 # @end
 ```
+
+The sections always appear in the order DESCRIPTION, CONTROLS,
+CREDITS. The manual flows over as many pages as it needs: long lines
+are word-wrapped, a full page continues on the next one, and the
+pages are numbered. Extra commands, usable in any section:
+
+| Line | Effect |
+|---|---|
+| `# @page` | Start a new manual page |
+| `# @image 2` | Place manual image 2 (from the F7 MANUAL tab) here |
+| `# @image level.png` | Same, by file name (extension optional) |
+| `# @image 2 50%` | Image at 50% of the page width |
+
+Images that are not placed with `@image` are appended at the end of
+the manual under the heading IMAGES. A manual with images but no
+`@manual` block still gets manual pages with just the images.
 
 PDF export needs: `pip install reportlab pypdf pillow`
 

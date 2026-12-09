@@ -384,11 +384,25 @@ def run(update_func=None, draw_func=None, init_func=None):
                 )):
             bios.go_to_bios()
 
+        # Typed characters of this frame (keyboard-layout aware, so
+        # editors can accept '/', ':', '\\', umlauts etc. on any layout)
+        state.text_input = ""
+
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
             elif event.type in (pygame.JOYDEVICEADDED, pygame.JOYDEVICEREMOVED):
                 _controller.handle_event(event)
+            elif event.type == getattr(pygame, "TEXTINPUT", -1):
+                state.text_input += event.text
+                state.text_input_seen = True
+            elif event.type == getattr(pygame, "DROPFILE", -1):
+                # Files dragged onto the window: only the PDF editor (F7)
+                # uses them (cover image / manual images)
+                if state.editor_mode == "pdf":
+                    if not hasattr(state, "dropped_files"):
+                        state.dropped_files = []
+                    state.dropped_files.append(event.file)
             elif event.type == pygame.KEYDOWN:
                 state.keys[event.key] = True
                 if event.key == pygame.K_ESCAPE:

@@ -5,6 +5,53 @@ All notable changes to py-16 are documented in this file.
 Format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- PDF manual spans as many pages as it needs: long lines are word-wrapped,
+  a full page continues on the next one, pages are numbered
+  ("MANUAL (2/3)", "MANUAL PAGE 2 OF 3")
+- `# @page` inside the `@manual` block forces a page break
+- Manual images: new **MANUAL** tab in the PDF editor (F7) for up to 16
+  images per cart, embedded in the cart (`meta.manual_images`)
+  - add via path + Enter, drag & drop onto the window, or **Ctrl+G** to
+    add the current game frame as a screenshot
+  - per-image caption (printed below the image), reorder with left/right,
+    remove with Del, live preview
+  - large images are downscaled / stored as JPEG automatically
+    (max ~300 KB each), transparent areas become white
+- `# @image 2`, `# @image name.png` and `# @image 2 50%` place a manual
+  image inside the `@manual` block; images that are not placed are
+  appended at the end of the manual under "IMAGES"
+- Pixel-art images and screenshots are upscaled with nearest neighbour
+  in the PDF, so they stay crisp
+- PDF editor shows the manual's page and image count and warns about
+  `@image` references that point to no image
+- Drag & drop of image files in the PDF editor: on the IMAGE tab the
+  file becomes the cover image, on all other tabs a manual image
+- PDF editor text fields: **Ctrl+V** pastes, **Ctrl+Backspace** clears
+  the field, **Enter** in an image path field loads the image
+
+### Changed
+
+- PDF editor text input follows the keyboard layout (pygame TEXTINPUT),
+  so `/`, `:`, `\`, `~` and umlauts can be typed on non-US keyboards
+  such as German QWERTZ
+- PDF editor tabs: **Tab / Shift+Tab** switch tabs everywhere; **Q/W**
+  only switch tabs outside text fields (they can now be typed in title,
+  author, paths and captions)
+- The PDF editor grabs a fresh game frame every time it is opened
+  (before: only the first time per cart)
+
+### Fixed
+
+- Cover style "screenshot" showed the PDF editor itself instead of the
+  game when saving with Ctrl+S inside the PDF editor
+- Manual text that did not fit on one page was cut off silently
+- AltGr (reported as Ctrl+Alt on Windows) no longer triggers PDF editor
+  shortcuts
+
 ## [1.1.0] - 2026
 
 second public release.

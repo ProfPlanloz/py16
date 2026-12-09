@@ -5,9 +5,10 @@ Export cart as PDF manual and load back from PDF.
 
 A PDF cart contains:
   - Page 1: cover (cart name, sprite sheet as background, date)
-  - Page 2: description (from @manual/@end comment in code)
-  - Page 3: asset overview (sprite sheet, map mini, SFX list, tracks)
-  - Page 4+: code listing in 80s style (with line numbers)
+  - Page 2+: manual (from @manual/@end comment in code, as many pages
+            as needed, plus images added in the F7 editor)
+  - Next:   asset overview (sprite sheet, map mini, SFX list, tracks)
+  - Then:   code listing in 80s style (with line numbers)
   - Attachment: The actual .p16 cart as file attachment
 
 Read via pypdf, write via reportlab (both optional).
@@ -229,8 +230,9 @@ def export_pdf(filename, title=None, author=None):
     c.showPage()
 
     manual = _extract_manual(getattr(state, "cart_code", ""))
-    if manual:
-        _draw_manual_page(c, page_w, page_h, title, manual)
+    images = manual_images()
+    if manual or images:
+        _draw_manual_pages(c, page_w, page_h, title, manual or {}, images)
         c.showPage()
 
     _draw_assets_page(c, page_w, page_h, title)
@@ -296,19 +298,25 @@ def _make_screenshot_image():
         from PIL import Image
     except ImportError:
         return None
-    if state.screen is None:
+    src = state.screen
+    # Saving from inside the F7 editor: state.screen shows the editor UI,
+    # so use the game frame grabbed when the editor was opened.
+    if (getattr(state, "editor_mode", None) == "pdf"
+            and getattr(state, "pe_screenshot", None) is not None):
+        src = state.pe_screenshot
+    if src is None:
         return None
     import pygame
     if _HAS_NUMPY:
-        arr = pygame.surfarray.array3d(state.screen)
+        arr = pygame.surfarray.array3d(src)
         arr = arr.transpose(1, 0, 2)
         return Image.fromarray(arr.astype("uint8"))
     else:
-        w, h = state.screen.get_size()
+        w, h = src.get_size()
         img = Image.new("RGB", (w, h))
         for y in range(h):
             for x in range(w):
-                img.putpixel((x, y), tuple(state.screen.get_at((x, y))[:3]))
+                img.putpixel((x, y), tuple(src.get_at((x, y))[:3]))
         return img
 
 # ----------------------------------------------------------------------
@@ -517,62 +525,288 @@ def _draw_cover(c, w, h, title, author):
                         "OPEN THIS PDF WITH PY-16 TO PLAY")
 
 # ----------------------------------------------------------------------
-# MANUAL-PAGE (aus @manual-Kommentar)
+# MANUAL-PAGES (aus @manual-Kommentar, beliebig viele Seiten)
 # ----------------------------------------------------------------------
+#
+# The manual flows over as many pages as it needs:
+#   - long lines are word-wrapped to the page width
+#   - when a page is full, a new manual page is started automatically
+#   - "# @page" inside the @manual block forces a page break
+#   - "# @image 2" places manual image #2 (from the F7 editor, tab MANUAL)
+#     at that spot; "# @image name.png" works too, and an optional
+#     width in percent can follow: "# @image 2 50%"
+#   - manual images that are not placed anywhere are appended at the end
+#     under the heading IMAGES
+#
+# Layout and drawing are separate steps, so the editor can ask for the
+# page count without producing a PDF.
 
-def _draw_manual_page(c, w, h, title, sections):
-    c.setFillColorRGB(1, 1, 1)
-    c.rect(0, 0, w, h, fill=1, stroke=0)
+_MANUAL_SECTIONS = [
+    # key            heading          font         size  line height
+    ("description", "DESCRIPTION",   "Helvetica", 11,   5.0),
+    ("controls",    "CONTROLS",      "Courier",   10,   4.5),
+    ("credits",     "CREDITS",       "Helvetica", 10,   4.5),
+]
+_PAGE_BREAK_TAGS = ("@page", "@pagebreak", "@newpage")
+_IMAGE_TAG = "@image"
 
-    # Header
-    c.setFillColorRGB(0.1, 0.15, 0.3)
-    c.rect(0, h - 25*mm, w, 25*mm, fill=1, stroke=0)
-    c.setFillColorRGB(1, 1, 1)
-    c.setFont("Helvetica-Bold", 18)
-    c.drawString(20*mm, h - 17*mm, title + " - MANUAL")
+def manual_images():
+    """Returns the manual images stored in cart_meta["manual_images"].
+    Each entry: {"name": str, "data": base64 PNG/JPEG, "caption": str}."""
+    meta = getattr(state, "cart_meta", None) or {}
+    imgs = meta.get("manual_images") or []
+    return [im for im in imgs if isinstance(im, dict) and im.get("data")]
 
-    y = h - 40*mm
-    c.setFillColorRGB(0, 0, 0)
+_decoded_cache = {}
 
-    if sections.get("description"):
-        c.setFont("Helvetica-Bold", 13)
-        c.drawString(20*mm, y, "DESCRIPTION")
-        y -= 6*mm
-        c.setFont("Helvetica", 11)
-        for line in sections["description"]:
-            if y < 30*mm:
-                break
-            c.drawString(20*mm, y, line)
-            y -= 5*mm
-        y -= 5*mm
+def _decode_b64_image(data_b64):
+    """base64 -> PIL RGB image (cached, since layout runs repeatedly)."""
+    if data_b64 in _decoded_cache:
+        return _decoded_cache[data_b64]
+    try:
+        from PIL import Image
+        img = Image.open(io.BytesIO(base64.b64decode(data_b64)))
+        img.load()
+        img = img.convert("RGB")
+    except Exception as e:
+        print(f"Manual image decode failed: {e}")
+        img = None
+    if len(_decoded_cache) > 64:
+        _decoded_cache.clear()
+    _decoded_cache[data_b64] = img
+    return img
 
-    if sections.get("controls"):
-        c.setFont("Helvetica-Bold", 13)
-        c.drawString(20*mm, y, "CONTROLS")
-        y -= 6*mm
-        c.setFont("Courier", 10)
-        for line in sections["controls"]:
-            if y < 30*mm:
-                break
-            c.drawString(20*mm, y, line)
-            y -= 4.5*mm
-        y -= 5*mm
+def _find_manual_image(ref, images):
+    """Resolves '2' (1-based number) or 'name' / 'name.png' to an index."""
+    ref = ref.strip()
+    if ref.isdigit():
+        i = int(ref) - 1
+        return i if 0 <= i < len(images) else None
+    want = ref.lower()
+    for i, im in enumerate(images):
+        name = (im.get("name") or "").lower()
+        if want == name or want == os.path.splitext(name)[0]:
+            return i
+    return None
 
-    if sections.get("credits"):
-        c.setFont("Helvetica-Bold", 13)
-        c.drawString(20*mm, y, "CREDITS")
-        y -= 6*mm
-        c.setFont("Helvetica", 10)
-        for line in sections["credits"]:
-            if y < 30*mm:
-                break
-            c.drawString(20*mm, y, line)
-            y -= 4.5*mm
+def _parse_image_tag(text):
+    """'@image 2 50%' -> ('2', 0.5).  Returns (ref, width_fraction|None)."""
+    parts = text[len(_IMAGE_TAG):].split()
+    if not parts:
+        return None, None
+    frac = None
+    if len(parts) > 1 and parts[-1].endswith("%"):
+        try:
+            frac = max(5, min(100, float(parts[-1][:-1]))) / 100.0
+        except ValueError:
+            frac = None
+        parts = parts[:-1]
+    return " ".join(parts), frac
 
-    # Footer
-    c.setFont("Helvetica", 8)
-    c.setFillColorRGB(0.4, 0.4, 0.4)
-    c.drawCentredString(w / 2, 12*mm, f"PY-16 CART - {title}")
+def _layout_manual(sections, images, w, h):
+    """Lays out the manual. Returns (pages, info).
+    pages: list of pages, each a list of draw ops.
+    info:  {"used": set of image indices placed via @image,
+            "missing": list of @image refs that could not be resolved}"""
+    from reportlab.lib.utils import simpleSplit
+
+    left   = 20*mm
+    width  = w - 40*mm
+    top    = h - 40*mm      # first baseline on a page
+    bottom = 25*mm          # lowest allowed baseline
+    max_img_h = 105*mm      # so at least two images fit on one page
+
+    pages = [[]]
+    info = {"used": set(), "missing": []}
+    cur = {"y": top}
+
+    def new_page():
+        pages.append([])
+        cur["y"] = top
+
+    def at_page_top():
+        return cur["y"] >= top - 0.01
+
+    def put_text(line, font, size, lead):
+        if line == "":
+            # empty comment line = paragraph gap (never starts a new page)
+            if cur["y"] - lead >= bottom:
+                cur["y"] -= lead
+            return
+        from reportlab.pdfbase.pdfmetrics import stringWidth
+        if stringWidth(line, font, size) <= width:
+            parts = [line]      # keep spacing (aligned CONTROLS columns)
+        else:
+            parts = simpleSplit(line, font, size, width) or [""]
+        for part in parts:
+            if cur["y"] < bottom:
+                new_page()
+            pages[-1].append(("text", font, size, left, cur["y"], part))
+            cur["y"] -= lead
+
+    def put_heading(label, follow_lead):
+        # keep heading together with at least one following line
+        if cur["y"] - 6*mm - follow_lead < bottom and not at_page_top():
+            new_page()
+        pages[-1].append(("text", "Helvetica-Bold", 13, left, cur["y"], label))
+        cur["y"] -= 6*mm
+
+    def put_image(idx, frac=None):
+        im = images[idx]
+        pil = _decode_b64_image(im["data"])
+        if pil is None:
+            put_text(f"[IMAGE {idx + 1}: UNREADABLE]", "Helvetica-Oblique", 9, 4.5*mm)
+            return
+        pw, ph = pil.size
+        aspect = pw / float(ph or 1)
+        if frac:
+            dw = width * frac
+        else:
+            dw = pw * 0.5*mm               # 2 image pixels per mm
+            dw = max(dw, 30*mm)            # tiny sprites stay readable
+        dw = min(dw, width)
+        dh = dw / aspect
+        if dh > max_img_h:
+            dh = max_img_h
+            dw = dh * aspect
+        caption = (im.get("caption") or "").strip()
+        cap_lines = simpleSplit(caption, "Helvetica-Oblique", 9, width) if caption else []
+        needed = dh + len(cap_lines) * 4*mm + 2*mm
+
+        img_top = cur["y"] + 3*mm          # align with text cap height
+        if img_top - needed < bottom - 3*mm and not at_page_top():
+            new_page()
+            img_top = cur["y"] + 3*mm
+        x = left + (width - dw) / 2
+        pages[-1].append(("image", pil, x, img_top - dh, dw, dh))
+        y = img_top - dh - 4*mm
+        for cl in cap_lines:
+            pages[-1].append(("caption", cl, w / 2, y))
+            y -= 4*mm
+        cur["y"] = y - 3*mm
+
+    for key, heading, font, size, lead in _MANUAL_SECTIONS:
+        lines = (sections or {}).get(key) or []
+        if not any(l.strip() for l in lines):
+            continue
+        put_heading(heading, lead*mm)
+        for line in lines:
+            low = line.strip().lower()
+            if low in _PAGE_BREAK_TAGS:
+                if not at_page_top():
+                    new_page()
+                continue
+            if low.startswith(_IMAGE_TAG):
+                ref, frac = _parse_image_tag(line.strip())
+                idx = _find_manual_image(ref or "", images)
+                if idx is None:
+                    info["missing"].append(ref or "?")
+                    put_text(f"[IMAGE {ref} NOT FOUND]", "Helvetica-Oblique", 9, 4.5*mm)
+                else:
+                    info["used"].add(idx)
+                    put_image(idx, frac)
+                continue
+            put_text(line, font, size, lead*mm)
+        cur["y"] -= 5*mm
+
+    rest = [i for i in range(len(images)) if i not in info["used"]]
+    if rest:
+        put_heading("IMAGES", 30*mm)
+        for i in rest:
+            put_image(i)
+
+    # Drop a trailing empty page (e.g. "@page" as last line)
+    while len(pages) > 1 and not pages[-1]:
+        pages.pop()
+    return pages, info
+
+def _draw_manual_pages(c, w, h, title, sections, images=None):
+    """Draws all manual pages. Like the other page functions it does NOT
+    call showPage() after the last page - the caller does that."""
+    from reportlab.lib.utils import ImageReader
+    images = images if images is not None else manual_images()
+    pages, _info = _layout_manual(sections, images, w, h)
+    total = len(pages)
+
+    for pno, ops in enumerate(pages):
+        if pno > 0:
+            c.showPage()
+        c.setFillColorRGB(1, 1, 1)
+        c.rect(0, 0, w, h, fill=1, stroke=0)
+
+        # Header
+        c.setFillColorRGB(0.1, 0.15, 0.3)
+        c.rect(0, h - 25*mm, w, 25*mm, fill=1, stroke=0)
+        c.setFillColorRGB(1, 1, 1)
+        c.setFont("Helvetica-Bold", 18)
+        head = title + " - MANUAL"
+        if total > 1:
+            head += f" ({pno + 1}/{total})"
+        c.drawString(20*mm, h - 17*mm, head)
+
+        for op in ops:
+            kind = op[0]
+            if kind == "text":
+                _, font, size, x, y, s = op
+                c.setFillColorRGB(0, 0, 0)
+                c.setFont(font, size)
+                c.drawString(x, y, s)
+            elif kind == "caption":
+                _, s, cx, y = op
+                c.setFillColorRGB(0.3, 0.3, 0.3)
+                c.setFont("Helvetica-Oblique", 9)
+                c.drawCentredString(cx, y, s)
+            elif kind == "image":
+                _, pil, x, y, dw, dh = op
+                img = pil
+                # Pixel art: upscale with nearest neighbour so PDF viewers
+                # don't blur it when they smooth small images
+                if img.width < 512:
+                    k = min(8, max(1, -(-512 // img.width)))
+                    img = img.resize((img.width * k, img.height * k), 0)
+                c.drawImage(ImageReader(img), x, y, width=dw, height=dh)
+                c.setStrokeColorRGB(0.8, 0.8, 0.8)
+                c.setLineWidth(0.5)
+                c.rect(x, y, dw, dh, fill=0, stroke=1)
+
+        # Footer
+        c.setFont("Helvetica", 8)
+        c.setFillColorRGB(0.4, 0.4, 0.4)
+        foot = f"PY-16 CART - {title}"
+        if total > 1:
+            foot += f" - MANUAL PAGE {pno + 1} OF {total}"
+        c.drawCentredString(w / 2, 12*mm, foot)
+    return total
+
+_layout_info_cache = {"key": None, "value": None}
+
+def manual_layout_info():
+    """For the F7 editor: {"pages": n, "images": n, "used": set,
+    "missing": [...]} for the current cart, or None without reportlab.
+    Cached - only recomputed when code or images change."""
+    if not _HAS_REPORTLAB:
+        return None
+    code = getattr(state, "cart_code", "") or ""
+    images = manual_images()
+    key = (hash(code),
+           tuple((hash(im["data"]), im.get("caption", "")) for im in images))
+    if _layout_info_cache["key"] == key:
+        return _layout_info_cache["value"]
+    try:
+        sections = _extract_manual(code)
+        if not sections and not images:
+            value = {"pages": 0, "images": 0, "used": set(), "missing": []}
+        else:
+            w, h = A4
+            pages, info = _layout_manual(sections or {}, images, w, h)
+            value = {"pages": len(pages), "images": len(images),
+                     "used": info["used"], "missing": info["missing"]}
+    except Exception as e:
+        print(f"Manual layout failed: {e}")
+        value = None
+    _layout_info_cache["key"] = key
+    _layout_info_cache["value"] = value
+    return value
 
 # ----------------------------------------------------------------------
 # ASSET-PAGE

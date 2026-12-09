@@ -346,7 +346,7 @@ py16.toggle_fullscreen()                   # F11 equivalent
 
 ## Manual format (for PDF export)
 
-Put this anywhere in the cart code. It will appear on the PDF manual page:
+Put this anywhere in the cart code. It will appear on the PDF manual pages:
 
 ```python
 # @manual
@@ -361,6 +361,28 @@ Put this anywhere in the cart code. It will appear on the PDF manual page:
 # Code: Your name
 # @end
 ```
+
+- Sections are always printed in the order DESCRIPTION, CONTROLS, CREDITS.
+- The manual can be as long as needed: long lines are word-wrapped and
+  text continues on new pages automatically. No need to keep it short.
+- Every line must start with `#`. A line with just `#` is a paragraph gap.
+- Spacing inside a line is kept, so `Arrows : Move` columns stay aligned
+  (CONTROLS uses a monospace font).
+
+Extra commands, usable in any section:
+
+```python
+# @page                  # start a new manual page
+# @image 1               # place manual image 1 here
+# @image title.png       # same, by image name (extension optional)
+# @image 1 50%           # image at 50% of the page width
+```
+
+Manual images are added by the user in the PDF editor (F7, tab MANUAL:
+file path, drag & drop, or Ctrl+G for a game screenshot) and numbered
+1, 2, 3... in list order. Only write `@image` lines for images the user
+says exist - a missing image prints "[IMAGE N NOT FOUND]" in the PDF.
+Images not placed with `@image` are appended at the end of the manual.
 
 ## PDF cover styling
 
@@ -390,6 +412,26 @@ state.cart_meta = {
 Bold+Italic combinations work because each font family has all 4
 variants (regular/bold/italic/bold-italic). Underline is drawn as a
 line below the text baseline.
+
+Manual images live in the same dict, under `"manual_images"`:
+
+```python
+state.cart_meta["manual_images"] = [
+    {"name":    "level1.png",          # used by "# @image level1"
+     "data":    "<base64 PNG or JPEG>",
+     "caption": "The first level"},   # printed below the image, optional
+]
+```
+
+Assigning a whole new dict to `state.cart_meta` (as above) drops the
+images the user added in F7. To change single values, keep the existing
+dict (it may not exist yet in a freshly started cart):
+
+```python
+meta = getattr(state, "cart_meta", None) or {}
+meta.update({"title": "AWESOME GAME"})
+state.cart_meta = meta
+```
 
 ## Common pitif (please don't make these mistakes)
 
