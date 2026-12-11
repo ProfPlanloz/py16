@@ -200,7 +200,7 @@ def set_cart_code(code_text):
     state.ce_cur_col = 0
     state.ce_dirty = False
 
-__version__ = "1.0.0"
+__version__ = "1.2"
 __all__ = [
     # Core
     "WIDTH", "HEIGHT", "SCALE", "FPS",
@@ -210,17 +210,31 @@ __all__ = [
     "camera", "clip",
     "cls", "pset", "pget",
     "rect", "rectfill", "line", "circ", "circfill",
-    "text", "pal", "palt",
+    "text", "pal", "palt", "blend_mode",
     # sprites
     "sset", "sget", "spr", "load_spritesheet",
+    # Particles
+    "particle", "burst", "particles_update", "particles_draw",
+    "particles_clear", "particles_count", "Emitter", "MAX_PARTICLES",
+    "burst_explosion", "burst_sparks", "burst_smoke", "burst_confetti",
     # Maps
-    "mset", "mget", "draw_map", "fset", "fget",
+    "mset", "mget", "mclear", "draw_map", "fset", "fget", "NUM_LAYERS",
+    # Mode 7, scanlines, split screen
+    "mode7", "mode7_wave", "mode7_earthquake", "mode7_tunnel", "mode7_curve",
+    "scanline_apply", "scanline_wave", "scanline_jitter", "scanline_lens",
+    "scanline_interlace", "scanline_pinch",
+    "split_layout", "viewport", "for_each_player", "viewport_rect",
+    "num_viewports", "viewport_local",
     # Input
     "btn", "btnp",
     "mouse_x", "mouse_y", "mouse_btn", "mouse_btnp",
+    "player_connected", "player_count", "player_name", "num_controllers",
+    "MAX_PLAYERS",
     # Audio
     "sfx", "music", "tone",
     "WAVE_SQUARE", "WAVE_TRIANGLE", "WAVE_SAW", "WAVE_NOISE",
+    "load_sample", "play_sample", "clear_sample", "set_sample_name",
+    "set_sample_base_note", "NUM_SAMPLES",
     # Math
     "rnd", "flr", "ceil", "abs_", "mid",
     "sin", "cos", "atan2", "sqrt",

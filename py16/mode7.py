@@ -194,8 +194,10 @@ def _render_numpy(cam_x, cam_y, angle, horizon_y,
     # Wrap around so the world tiles
     map_w_px = MAP_W * TILE_SIZE
     map_h_px = MAP_H * TILE_SIZE
-    map_x = _np.mod(map_x, map_w_px).astype(_np.int32)
-    map_y = _np.mod(map_y, map_h_px).astype(_np.int32)
+    # Integer modulo: float32 mod can return exactly map_w_px for tiny
+    # negative values, which would index one tile past the map edge.
+    map_x = _np.floor(map_x).astype(_np.int32) % map_w_px
+    map_y = _np.floor(map_y).astype(_np.int32) % map_h_px
 
     tile_x = map_x // TILE_SIZE
     tile_y = map_y // TILE_SIZE

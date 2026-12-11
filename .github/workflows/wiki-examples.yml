@@ -1,0 +1,54 @@
+name: Wiki examples
+
+# Runs every code example from the wiki in the real engine (headless).
+# Triggers on engine changes, on every wiki edit (gollum) and by hand.
+on:
+  push:
+    paths:
+      - "py16/**"
+      - "examples/wiki/**"
+      - "tools/wiki_examples.py"
+      - ".github/workflows/wiki-examples.yml"
+  pull_request:
+  gollum:
+  workflow_dispatch:
+
+jobs:
+  examples:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Mode 7 and the PNG import use a separate code path with NumPy,
+        # so test both installations.
+        extras: ["", "[fast]"]
+    name: examples ${{ matrix.extras || '(no NumPy)' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out the wiki
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}.wiki
+          path: wiki
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PY16
+        run: python -m pip install ".${{ matrix.extras }}"
+
+      - name: Export examples from the wiki
+        run: python tools/wiki_examples.py export wiki wiki-examples
+
+      - name: Unit tests
+        working-directory: wiki-examples
+        run: python -m unittest -v test_wiki_examples
+
+      - name: Smoke test
+        run: python tools/wiki_examples.py smoke wiki-examples -v
+
+      - name: examples/wiki matches the wiki
+        if: always()
+        run: python tools/wiki_examples.py check wiki examples/wiki

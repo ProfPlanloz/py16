@@ -515,12 +515,14 @@ def run(update_func=None, draw_func=None, init_func=None):
             # otherwise original functions from run()'s caller
             cur_update = getattr(state, "cart_update_fn", None) or update_func
             cur_draw   = getattr(state, "cart_draw_fn", None)   or draw_func
-            if cur_update is None or cur_draw is None:
-                # Kein Cart loaded, kein BIOS active -> ins BIOS
+            if cur_draw is None:
+                # Nothing to draw (no cart loaded) -> go to the BIOS.
+                # update is optional: run(draw_func=draw) is valid.
                 state.bios_active = True
                 continue
             try:
-                cur_update()
+                if cur_update is not None:
+                    cur_update()
                 cur_draw()
             except Exception as e:
                 # Catch cart code errors instead of crashing the program

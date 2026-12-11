@@ -96,7 +96,7 @@ def _load_numpy(img):
     pal = np.array(PALETTE, dtype=np.int32)
     diff = arr[..., None, :] - pal[None, None, :, :]
     dist = (diff * diff).sum(-1)
-    idx = d.argmin(-1)
+    idx = dist.argmin(-1)
     new_colors = pal[idx].astype(np.uint8)
     full = pygame.surfarray.array3d(state.sprite_sheet)
     full[:w, :h] = new_colors
